@@ -39,6 +39,7 @@ ap.add_argument("--config", default="config.json", help="名單與座位（跟 B
 ap.add_argument("--web", type=int, default=8080, help="內部網頁的 port；0 = 不開")
 ap.add_argument("--firebase", help="上傳到 Firebase：服務帳戶金鑰路徑")
 ap.add_argument("--mock-cloud", action="store_true", help="上傳到本機模擬雲端（<root>/mock_cloud.json，測試用）")
+ap.add_argument("--no-upload", action="store_true", help="不上傳（預設就不上傳；start_demo.sh 會帶這個參數）")
 ap.add_argument("--inbox", action="store_true", help="舊交接方式：讀 <root>/inbox 的 JSON（搭配 fake_b.py）")
 ap.add_argument("--seconds", type=float, help="跑幾秒就結束（測試用）")
 args = ap.parse_args()
