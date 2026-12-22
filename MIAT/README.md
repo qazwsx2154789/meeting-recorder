@@ -19,7 +19,7 @@
   ```
 - 接收端測試（需要 pyserial）：
   ```
-  python sim/test_receiver_equiv.py A_esp32/receiver MIAT/receiver
+  python MIAT/sim/test_receiver_equiv.py A_esp32/receiver MIAT/receiver
   ```
   在 repo 根目錄執行。
 

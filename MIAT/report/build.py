@@ -51,7 +51,7 @@ table.small th, table.small td { padding: 4px 6px; }
 figure { border: 1px solid #d6dbe0; margin: 8px 0 10px; padding: 12px 14px 8px; break-inside: avoid; }
 figure svg { display: block; margin: 0 auto; }
 figcaption { text-align: center; font-size: 9.5pt; color: #444; margin-top: 8px; }
-.ref { white-space: nowrap; }
+.ref { white-space: nowrap; margin: 0 0.25em; }
 a { color: #1f4e79; text-decoration: none; }
 .win { background: #1e1e1e; border-radius: 6px; overflow: hidden; }
 .win .bar { background: #2d2d2d; color: #c8c8c8; font-size: 8.5pt; padding: 5px 10px; font-family: 'Microsoft JhengHei', sans-serif; }
