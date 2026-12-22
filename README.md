@@ -6,13 +6,9 @@
 
 ## Demo 影片
 
-**完整流程（樹莓派畫面）**：按鍵錄音 → 標好說話者的逐字稿 → 7B 產生會議紀錄
+完整流程（樹莓派畫面）：按鍵錄音 → 標好說話者的逐字稿 → 7B 產生會議紀錄
 
 https://github.com/user-attachments/assets/da36ddd1-762e-42ab-98e7-70a4c337eb36
-
-**硬體接線**
-
-https://github.com/user-attachments/assets/eac4082e-c278-4428-a8db-f8a5282a3566
 
 ## 系統架構
 
@@ -55,7 +51,68 @@ https://github.com/user-attachments/assets/eac4082e-c278-4428-a8db-f8a5282a3566
 | Raspberry Pi 4 Model B（8GB） | 執行所有模型與網頁 |
 | TJCTM24028-SPI 2.8 吋螢幕（ILI9341） | 顯示字幕 |
 
-接線見 [`A_esp32/README.md`](A_esp32/README.md)（ESP32）和 [`C_system/README.md`](C_system/README.md)（螢幕）。
+## 硬體接線
+
+**接線前先拔掉電源。**
+
+```
+ESP32-S3 ──┬── 3 支 INMP441 麥克風
+           ├── WS2812 燈環
+           ├── 按鍵模組
+           └── UART 孔 ──Micro-USB 線──► 樹莓派 USB-A 孔
+                                         樹莓派 GPIO ──► TJCTM24028 螢幕
+```
+
+### ESP32 ↔ 麥克風
+
+三支麥克風的 SCK、WS 接在一起，共用同一組時脈；L/R 決定麥克風走左聲道還是右聲道。
+
+| 麥克風腳位 | 麥克風 1 | 麥克風 2 | 麥克風 3 |
+|---|---|---|---|
+| VDD | 3V3 | 3V3 | 3V3 |
+| GND | GND | GND | GND |
+| SCK | GPIO4 | GPIO4 | GPIO4 |
+| WS | GPIO5 | GPIO5 | GPIO5 |
+| SD | GPIO6 | GPIO6 | GPIO7 |
+| L/R | GND（左） | 3V3（右） | GND（左） |
+
+麥克風 1、2 共用 GPIO6，靠 L/R 分成左右聲道。麥克風 3 接第二組 I2S，它的時脈由程式在晶片內部接到 GPIO4、GPIO5，不需要另外接線。
+
+### ESP32 ↔ 燈環、按鍵
+
+| 元件 | 元件腳位 | ESP32 |
+|---|---|---|
+| WS2812 燈環 | V | 5V |
+| | G | GND |
+| | DI | GPIO17 |
+| 按鍵模組 | OUT | GPIO12 |
+| | VCC | 3V3（**不可接 5V**） |
+| | GND | GND |
+
+燈環用有 DI 的那一側，DO 不接。燈環接 5V、按鍵接 3V3，兩個不要對調。
+
+### ESP32 ↔ 樹莓派
+
+用 Micro-USB 轉 USB-A 的**資料線**，把 ESP32 標示 **UART** 的孔接到樹莓派任一個 USB-A 孔。ESP32 的電由這條線供應。樹莓派的 Type-C 孔只用來接樹莓派自己的電源。
+
+### 樹莓派 ↔ 螢幕（TJCTM24028-SPI）
+
+| 螢幕腳位 | 樹莓派實體腳位 | GPIO |
+|---|---|---|
+| VCC | 1 | 3.3V |
+| GND | 6 | GND |
+| CS | 24 | GPIO8（CE0） |
+| RESET | 22 | GPIO25 |
+| D/C | 18 | GPIO24 |
+| SDI（MOSI） | 19 | GPIO10 |
+| SCK | 23 | GPIO11 |
+| LED（背光） | 17 | 3.3V |
+
+SDO 和觸控的 T_CLK、T_CS、T_DIN、T_DO、T_IRQ 都不接。腳位 1 在排針離 USB 最遠的那一端：
+
+![樹莓派腳位與螢幕接線](C_system/wiring_diagram.png)
+
+更多細節見 [`A_esp32/README.md`](A_esp32/README.md)（燒錄、測試程式）和 [`C_system/README.md`](C_system/README.md)（螢幕設定、畫面不對時的處理）。
 
 ## 執行
 
