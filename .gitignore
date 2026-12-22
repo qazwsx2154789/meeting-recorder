@@ -1,0 +1,22 @@
+# Windows 接收程式的錄音輸出
+A_esp32/receiver/recordings/
+
+# Python
+__pycache__/
+*.pyc
+
+# 模型和評估輸出（檔案太大，見 B_models/README.md 的下載方式）
+*.gguf
+*.onnx
+*.safetensors
+B_models/pi/eval/results_v2/
+
+# Firebase 私密金鑰和 C 的執行資料，不能上傳
+.secrets/
+*firebase-key*.json
+*-firebase-adminsdk-*.json
+c_data/
+C_system/C_system/demo_out/
+
+# 錄音中的暫存檔
+*.part

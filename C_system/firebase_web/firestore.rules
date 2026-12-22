@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 只有名單上的 Google 帳號能讀；改成你們組員的 email。
+    function isMember() {
+      return request.auth != null && request.auth.token.email in [
+        "member1@example.com",
+        "member2@example.com",
+        "member3@example.com"
+      ];
+    }
+    match /groups/{groupId}/{document=**} {
+      allow read: if isMember();
+      // 網頁不能寫入。樹莓派用 firebase-admin（服務帳戶）上傳，不受這些規則限制。
+      allow write: if false;
+    }
+  }
+}

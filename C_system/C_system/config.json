@@ -1,0 +1,6 @@
+{
+  "group_id": "g3-embedded",
+  "roster": {"小明": "p_ming", "小華": "p_hua", "阿傑": "p_jie"},
+  "seats":  {"小明": 30, "小華": 150, "阿傑": 270},
+  "aliases": {"p_jie": ["阿姐"]}
+}

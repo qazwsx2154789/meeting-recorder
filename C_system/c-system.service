@@ -1,0 +1,17 @@
+# 開機自動啟動 C 的主程式（收 B 的檔案 → 螢幕字幕 → 內部網頁）
+# 安裝方式見 README.md 第 7 節
+[Unit]
+Description=Meeting recorder - C (subtitle, web)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=admin
+WorkingDirectory=/home/admin/meeting_recorder_C/C_system
+ExecStart=/home/admin/c_env/bin/python3 main.py --b-dir /home/admin/meetings --root /home/admin/c_data
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

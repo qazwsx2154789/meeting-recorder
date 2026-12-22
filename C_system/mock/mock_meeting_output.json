@@ -1,0 +1,320 @@
+{
+  "schema_version": "0.1-mock",
+  "meeting": {
+    "meeting_id": "2026-12-21-g3-001",
+    "group_id": "g3-embedded",
+    "device_id": "pi4-01",
+    "started_at": "2026-12-21T19:00:00+08:00",
+    "ended_at": "2026-12-21T19:02:06+08:00",
+    "duration_ms": 126000,
+    "previous_meeting_id": "2026-12-14-g3-001",
+    "deidentified": false
+  },
+  "participants": [
+    {
+      "person_id": "p_gary",
+      "name": "Gary",
+      "seat_angle_deg": 0.0,
+      "color": "#E8743B"
+    },
+    {
+      "person_id": "p_ming",
+      "name": "小明",
+      "seat_angle_deg": 120.0,
+      "color": "#19A979"
+    },
+    {
+      "person_id": "p_hua",
+      "name": "小華",
+      "seat_angle_deg": 240.0,
+      "color": "#5899DA"
+    }
+  ],
+  "transcript": [
+    {
+      "seg_id": "2026-12-21-g3-001-s0001",
+      "start_ms": 1200,
+      "end_ms": 6800,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.94,
+      "direction_deg": 2.5,
+      "overlap": false,
+      "text": "好，那我們開始。先看上次的待辦，小華的文獻表整理得怎麼樣？"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0002",
+      "start_ms": 7300,
+      "end_ms": 12100,
+      "speaker_id": "p_hua",
+      "speaker_confidence": 0.91,
+      "direction_deg": 238.0,
+      "overlap": false,
+      "text": "還沒弄完，大概剩三分之一，這週應該可以補完。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0003",
+      "start_ms": 12600,
+      "end_ms": 21900,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.95,
+      "direction_deg": 1.0,
+      "overlap": false,
+      "text": "OK。那今天主要討論實驗。上週的結果我看了，舊資料集的標註問題太多，我覺得要換。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0004",
+      "start_ms": 22400,
+      "end_ms": 30800,
+      "speaker_id": "p_ming",
+      "speaker_confidence": 0.9,
+      "direction_deg": 121.5,
+      "overlap": false,
+      "text": "我同意，新的那個資料集標註比較乾淨，而且大小差不多，重跑應該不會花太久。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0005",
+      "start_ms": 31300,
+      "end_ms": 36200,
+      "speaker_id": "p_hua",
+      "speaker_confidence": 0.88,
+      "direction_deg": 242.0,
+      "overlap": false,
+      "text": "那之前跑的數字還要放進報告嗎？"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0006",
+      "start_ms": 36700,
+      "end_ms": 44900,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.93,
+      "direction_deg": 358.5,
+      "overlap": false,
+      "text": "放在附錄就好。所以決定下週改用新資料集重跑，大家沒問題吧？"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0007",
+      "start_ms": 45200,
+      "end_ms": 47600,
+      "speaker_id": null,
+      "speaker_confidence": null,
+      "direction_deg": null,
+      "overlap": true,
+      "text": "沒問題。／可以啊。",
+      "overlap_speakers": [
+        "p_ming",
+        "p_hua"
+      ],
+      "overlap_directions_deg": [
+        119.0,
+        239.5
+      ]
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0008",
+      "start_ms": 48100,
+      "end_ms": 57400,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.95,
+      "direction_deg": 0.5,
+      "overlap": false,
+      "text": "那 baseline 我這邊來跑，週五前跑完，結果我丟到群組。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0009",
+      "start_ms": 57900,
+      "end_ms": 68300,
+      "speaker_id": "p_ming",
+      "speaker_confidence": 0.89,
+      "direction_deg": 122.0,
+      "overlap": false,
+      "text": "可是投稿期限是下下週一，如果要重跑全部實驗，時間有點趕。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0010",
+      "start_ms": 68800,
+      "end_ms": 75100,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.92,
+      "direction_deg": 3.0,
+      "overlap": false,
+      "text": "嗯，那小明你可以幫忙問一下老師能不能延後嗎？"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0011",
+      "start_ms": 75600,
+      "end_ms": 79800,
+      "speaker_id": "p_ming",
+      "speaker_confidence": 0.9,
+      "direction_deg": 118.5,
+      "overlap": false,
+      "text": "好，我今天就寄信問。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0012",
+      "start_ms": 85200,
+      "end_ms": 94600,
+      "speaker_id": "p_hua",
+      "speaker_confidence": 0.71,
+      "direction_deg": 121.0,
+      "overlap": false,
+      "text": "我換到這邊比較好看螢幕。剪枝比例的部分，我覺得 30% 比較保險，精度掉比較少。",
+      "seat_mismatch": true
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0013",
+      "start_ms": 95100,
+      "end_ms": 104900,
+      "speaker_id": "p_ming",
+      "speaker_confidence": 0.68,
+      "direction_deg": 241.5,
+      "overlap": false,
+      "text": "可是 50% 才跑得出我們要的速度，30% 在樹莓派上還是太慢。",
+      "seat_mismatch": true
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0014",
+      "start_ms": 105400,
+      "end_ms": 113800,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.94,
+      "direction_deg": 1.5,
+      "overlap": false,
+      "text": "兩個都有道理，等新資料集的結果出來再決定好了，下次開會討論。"
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0015",
+      "start_ms": 114300,
+      "end_ms": 118200,
+      "speaker_id": "p_hua",
+      "speaker_confidence": 0.52,
+      "direction_deg": 122.5,
+      "overlap": false,
+      "text": "好，那我先把兩個比例的設定都準備好。",
+      "seat_mismatch": true
+    },
+    {
+      "seg_id": "2026-12-21-g3-001-s0016",
+      "start_ms": 118700,
+      "end_ms": 124500,
+      "speaker_id": "p_gary",
+      "speaker_confidence": 0.95,
+      "direction_deg": 0.0,
+      "overlap": false,
+      "text": "OK，那今天差不多就這樣，謝謝大家。"
+    }
+  ],
+  "minutes": {
+    "decisions": [
+      {
+        "item_id": "2026-12-21-g3-001-d01",
+        "text": "下週改用新的資料集重跑實驗；舊結果放附錄。",
+        "source_seg_ids": [
+          "2026-12-21-g3-001-s0003",
+          "2026-12-21-g3-001-s0006"
+        ]
+      }
+    ],
+    "action_items": [
+      {
+        "todo_id": "2026-12-21-g3-001-t01",
+        "owner_id": "p_gary",
+        "task": "把 baseline 實驗跑完，結果傳到群組",
+        "due": "2026-12-25",
+        "status": "open",
+        "source_seg_ids": [
+          "2026-12-21-g3-001-s0008"
+        ]
+      },
+      {
+        "todo_id": "2026-12-21-g3-001-t02",
+        "owner_id": "p_ming",
+        "task": "寄信詢問老師是否能延後投稿期限",
+        "due": "2026-12-21",
+        "status": "open",
+        "source_seg_ids": [
+          "2026-12-21-g3-001-s0010",
+          "2026-12-21-g3-001-s0011"
+        ]
+      },
+      {
+        "todo_id": "2026-12-21-g3-001-t03",
+        "owner_id": "p_hua",
+        "task": "準備剪枝比例 30% 與 50% 兩組設定",
+        "due": null,
+        "status": "open",
+        "source_seg_ids": [
+          "2026-12-21-g3-001-s0015"
+        ]
+      }
+    ],
+    "previous_items_review": [
+      {
+        "todo_id": "2026-12-14-g3-001-t02",
+        "owner_id": "p_hua",
+        "task": "整理文獻表",
+        "status": "open",
+        "note": "剩約三分之一，預計本週完成",
+        "source_seg_ids": [
+          "2026-12-21-g3-001-s0002"
+        ]
+      }
+    ],
+    "open_issues": [
+      {
+        "item_id": "2026-12-21-g3-001-q01",
+        "text": "剪枝比例採用 30% 或 50%，等新資料集結果出來後下次會議討論。",
+        "source_seg_ids": [
+          "2026-12-21-g3-001-s0012",
+          "2026-12-21-g3-001-s0013",
+          "2026-12-21-g3-001-s0014"
+        ]
+      }
+    ],
+    "per_person_highlights": [
+      {
+        "person_id": "p_gary",
+        "points": [
+          "主張換資料集重跑",
+          "負責 baseline"
+        ]
+      },
+      {
+        "person_id": "p_ming",
+        "points": [
+          "提醒投稿期限很趕",
+          "主張剪枝 50% 以換取速度"
+        ]
+      },
+      {
+        "person_id": "p_hua",
+        "points": [
+          "文獻表尚未完成",
+          "主張剪枝 30% 以保精度"
+        ]
+      }
+    ],
+    "speaking_stats": [
+      {
+        "person_id": "p_gary",
+        "talk_ms": 52900,
+        "ratio": 0.466
+      },
+      {
+        "person_id": "p_ming",
+        "talk_ms": 35200,
+        "ratio": 0.31
+      },
+      {
+        "person_id": "p_hua",
+        "talk_ms": 25400,
+        "ratio": 0.224
+      }
+    ]
+  },
+  "generated_by": {
+    "asr": "mock",
+    "speaker_id": "mock",
+    "llm": "mock",
+    "generated_at": "2026-12-21T19:02:40+08:00"
+  }
+}
