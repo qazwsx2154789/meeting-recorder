@@ -1,0 +1,7 @@
+# A100 伺服器上剪枝和知識蒸餾需要的 Python 套件（樹莓派不用裝）
+# 安裝：pip install -r requirements.txt
+# 版本照 B 的實驗環境：PyTorch 2.15、transformers 5.27
+
+torch==2.15.*
+transformers==5.27.*
+datasets             # 蒸餾用的繁體中文指令資料集

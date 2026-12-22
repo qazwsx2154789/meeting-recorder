@@ -1,0 +1,9 @@
+# 樹莓派上 B 的程式和 A 的接收程式需要的 Python 套件
+# 安裝：pip install -r requirements.txt
+# 依程式碼實際用到的套件整理；只有 sherpa-onnx 固定版本（B 測試時用的版本）
+
+sherpa-onnx==2.0.4   # 語音辨識（SenseVoice）和找說話段落（silero VAD）
+soundfile            # 讀 WAV
+numpy                # sherpa-onnx 和 soundfile 需要
+opencc               # 簡體轉繁體
+pyserial             # A 的接收程式 record_meeting.py

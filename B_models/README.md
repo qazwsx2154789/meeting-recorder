@@ -156,7 +156,7 @@ source ~/venv/bin/activate
 pip install -r requirements.txt
 ```
 
-`requirements.txt` 由樹莓派上實際的環境產生：`pip freeze > requirements.txt`。主要用到 sherpa-onnx 2.0.4、soundfile、numpy、opencc、pyserial。
+`requirements.txt` 依程式碼實際用到的套件整理：sherpa-onnx 2.0.4、soundfile、numpy、opencc、pyserial。`server/` 的剪枝程式另有自己的 `server/requirements.txt`。
 
 模型放的位置：
 
