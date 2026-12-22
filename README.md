@@ -14,19 +14,27 @@ https://github.com/user-attachments/assets/da36ddd1-762e-42ab-98e7-70a4c337eb36
 
 | 階段 | 做什麼 | 程式碼 |
 |---|---|---|
-| **A：收音**（ESP32） | 3 支 INMP441 一人一支，哪支最大聲就是誰在講；燈環即時亮出說話者；經 UART 每 0.1 秒送一包聲音＋說話者 | [`A_esp32/firmware/`](A_esp32/firmware/) |
-| **B：辨識與整理**（樹莓派 4） | 接收程式驗證檢查碼、漏包補靜音，存成 `.wav`＋`.csv` | [`A_esp32/receiver/`](A_esp32/receiver/) |
+| **收音**（ESP32） | 3 支 INMP441 一人一支，哪支最大聲就是誰在講；燈環即時亮出說話者；經 UART 每 0.1 秒送一包聲音＋說話者 | [`A_esp32/firmware/`](A_esp32/firmware/) |
+| **辨識與整理**（樹莓派 4） | 接收程式驗證檢查碼、漏包補靜音，存成 `.wav`＋`.csv` | [`A_esp32/receiver/`](A_esp32/receiver/) |
 | | 語音辨識：VAD 切段 → SenseVoice | [`B_models/`](B_models/) |
 | | 說話者標註：每 0.5 秒查 `.csv` 多數決，短於 0.6 秒併回前一段 → 逐字稿 | [`B_models/`](B_models/) |
 | | 7B 語言模型：Qwen2.5-7B（Q4_0）用 JSON 格式整理成會議紀錄 | [`B_models/`](B_models/) |
-| **C：顯示**（網頁＋螢幕） | 網頁（port 8000）讀 `.json`＋逐字稿，顯示時間軸、發言比例、決議、待辦 | [`C_system/`](C_system/) |
+| **顯示**（網頁＋螢幕） | 網頁（port 8000）讀 `.json`＋逐字稿，顯示時間軸、發言比例、決議、待辦 | [`C_system/`](C_system/) |
 | | LCD 螢幕（SPI）顯示字幕 | [`C_system/`](C_system/) |
 
 使用時只要按一下 ESP32 的按鍵開始錄音，再按一下結束，後面全部自動完成。檔案先寫成 `.part`，寫完才改名，下一階段不會讀到寫一半的檔案。
 
-C 的程式另外做了去識別化、離線佇列和 Firebase 上傳，Demo 時沒有開啟上傳，見 [`C_system/README.md`](C_system/README.md)。
+顯示的程式另外做了去識別化、離線佇列和 Firebase 上傳，Demo 時沒有開啟上傳，見 [`C_system/README.md`](C_system/README.md)。
 
-[`samples/`](samples/) 有一段 60 秒的真實錄音（WAV + CSV），可以直接拿來測 B 的程式。
+[`samples/`](samples/) 有一段 60 秒的真實錄音（WAV + CSV），可以直接拿來測語音辨識和說話者標註。
+
+## 分工
+
+| 組員 | 負責 | 程式碼 |
+|---|---|---|
+| 呂紀緯 | ESP32 韌體、三支麥克風同步收音、發言者判斷、燈環與按鍵、UART 傳輸、樹莓派接收程式 | [`A_esp32/`](A_esp32/) |
+| 洪崇祐 | 語音辨識、說話者標註、7B 會議紀錄、剪枝與知識蒸餾實驗、Demo 啟動腳本 | [`B_models/`](B_models/) |
+| 王凱德 | LCD 螢幕字幕、網頁、去識別化、離線佇列與 Firebase 上傳 | [`C_system/`](C_system/) |
 
 ## 硬體
 
@@ -111,7 +119,7 @@ SDO 和觸控的 T_CLK、T_CS、T_DIN、T_DO、T_IRQ 都不接。腳位 1 在排
 **3. 啟動**：
 
 ```bash
-bash ~/asr/start_demo.sh      # 開好 7B 伺服器、A 接收、B 處理、C 字幕和網頁
+bash ~/asr/start_demo.sh      # 開好 7B 伺服器、接收程式、辨識處理、字幕和網頁
 tmux attach -t demo           # 看畫面
 ```
 
