@@ -8,11 +8,11 @@
 
 **完整流程（樹莓派畫面）**：按鍵錄音 → 標好說話者的逐字稿 → 7B 產生會議紀錄
 
-<!-- 影片 1：demo_screen.mp4 -->
+https://github.com/user-attachments/assets/da36ddd1-762e-42ab-98e7-70a4c337eb36
 
 **硬體接線**
 
-<!-- 影片 2：build_process.mp4 -->
+https://github.com/user-attachments/assets/eac4082e-c278-4428-a8db-f8a5282a3566
 
 ## 系統架構
 
