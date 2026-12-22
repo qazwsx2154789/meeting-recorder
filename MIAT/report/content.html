@@ -1,0 +1,392 @@
+<div class="head">
+<div class="kicker">嵌入式系統設計 期末專題報告（MIAT 方法論＋LLM 協作）</div>
+<h1 class="title">會議發言者記錄器：IDEF0、GRAFCET 與高階合成</h1>
+<p class="meta"><b>授課教授：</b>陳慶瀚　　<b>組員：</b>呂紀緯、洪崇祐、王凱德　　<b>繳交日期：</b>2026 年 12 月 29 日</p>
+</div>
+
+<div class="abstract">
+本專題做出一台不需要網路的會議記錄器：三支 INMP441 麥克風各對一位與會者，ESP32-S3 每 0.1 秒比較三支的音量，判斷「現在是誰在說話」，把聲音和發言者一起經 UART 送給樹莓派 4；樹莓派做語音辨識、標上說話者，再用本機的 Qwen2.5-7B 整理成會議紀錄，顯示在 LCD 和內部網頁。本報告依照課程的 <b>MIAT 方法論</b>重新整理整個系統：先說明各功能模組的演算法，再以 <b>IDEF0</b> 由上而下分解（A0 → A1–A5 → A11–A53），為每個模組建立 <b>GRAFCET</b> 離散事件模型並做模型審查，接著依高階合成規則把 ESP32 與接收端的 GRAFCET <b>合成為 C 與 Python 程式</b>，以模擬驗證合成程式與原本程式的輸出逐位元一致。最後與另一份「純 LLM 生成」的報告做定性與定量比較。
+</div>
+
+<h2>1. 題目與系統說明</h2>
+
+<h3>1.1 問題描述</h3>
+<p>開會時常見兩個問題：會後要花時間整理紀錄；就算有錄音，也聽不出每句話是誰說的，待辦事項的負責人容易對錯。雲端會議記錄服務需要網路，而且會把錄音上傳到外部。本專題的目標是：</p>
+<ol>
+<li>按一下按鍵開始錄音，再按一下結束，不需要其他操作。</li>
+<li>即時判斷誰在說話，燈環亮出那個人的顏色。</li>
+<li>錄音結束後，自動產生標好說話者的逐字稿，以及含摘要、決議、待辦（負責人、期限）與尚未解決議題的會議紀錄。</li>
+<li>全部在本機處理，不需要網路；存檔與網頁中的姓名一律換成代號（去識別化）。</li>
+</ol>
+
+<h3>1.2 硬體平台</h3>
+<div class="tcap">表 #t_hw#　硬體元件與在系統中的角色</div>
+<table>
+<tr><th style="width:22%">元件</th><th style="width:30%">型號／規格</th><th>在本系統中的角色</th></tr>
+<tr><td>微控制器</td><td>ESP32-S3 開發板</td><td>執行 G1、G13、G14：同步收音、計算音量、判斷發言者、按鍵、燈環、送出封包</td></tr>
+<tr><td>麥克風 × 3</td><td>INMP441（I2S 數位麥克風）</td><td>一人一支；麥克風 1、2 接 I2S0 的左右聲道，麥克風 3 接 I2S1</td></tr>
+<tr><td>燈環</td><td>WS2812，12 顆 LED</td><td>待機亮藍燈、錄音中亮白燈、有人說話亮那個人的 4 顆燈</td></tr>
+<tr><td>按鍵</td><td>按鍵模組（沒按時輸出 1）</td><td>開始／結束錄音</td></tr>
+<tr><td>傳輸</td><td>Micro-USB 線（板上 CP210x 轉 USB）</td><td>UART 921600 baud，每 0.1 秒一個 3214 位元組的封包</td></tr>
+<tr><td>主機</td><td>Raspberry Pi 4（CPU 鎖在 1.5 GHz）</td><td>執行 G2–G5：接收存檔、語音辨識、說話者標註、會議紀錄、字幕與網頁</td></tr>
+<tr><td>螢幕</td><td>TJCTM24028-SPI（ILI9341，320×240）</td><td>即時字幕，每位說話者一種顏色</td></tr>
+</table>
+
+<h3>1.3 AI 協同工作方式</h3>
+<p>系統本身由三位組員完成：呂紀緯負責 ESP32 與接收程式，洪崇祐負責語音辨識、說話者標註與會議紀錄，王凱德負責字幕、去識別化與網頁。開發時沒有先畫 IDEF0 和 GRAFCET，因此本報告採用期末專題說明中的<b>逆向工程</b>做法：以完成的程式碼為依據，重建 MIAT 的架構與行為模型，再依模型重新合成程式。本報告使用 Claude（LLM）作為協同工具，分工如下：</p>
+<div class="tcap">表 #t_ai#　人與 LLM 的分工</div>
+<table>
+<tr><th style="width:24%">步驟</th><th style="width:38%">LLM（Claude）做的事</th><th>人做的事</th></tr>
+<tr><td>功能模組原理</td><td>讀程式碼，整理每個模組的演算法與參數</td><td>對照程式與實驗紀錄，確認參數與數字</td></tr>
+<tr><td>IDEF0 架構</td><td>提出分解方式與每個模組的 ICOM</td><td>第一層邊界沿用組員開發時約定的交接檔案（.wav／.csv、_labeled.txt、.json）</td></tr>
+<tr><td>GRAFCET 建模</td><td>依程式畫出步、轉移與動作，並逐項套用第三章的模型審查清單</td><td>組員檢查每條轉移是否對應自己程式中的條件</td></tr>
+<tr><td>高階合成</td><td>依第四章的規則把 GRAFCET 轉成程式；寫等價性測試</td><td>決定只合成呂紀緯的部分；底層函式沿用已在實機驗證的程式；洪崇祐的部分維持不變</td></tr>
+<tr><td>驗證</td><td>執行編譯、模擬與突變測試，整理結果</td><td>判讀結果，決定哪些發現要列為改進項目</td></tr>
+</table>
+
+<h2>2. 功能模組原理（演算法）</h2>
+
+<h3>2.1 A1 收音與判斷發言者（ESP32）</h3>
+<ol>
+<li><b>同步收音（A11）</b>：I2S0 當主控端，以 16 kHz 產生時脈（SCK = GPIO4、WS = GPIO5），麥克風 1、2 共用資料線 GPIO6，靠 L/R 腳分成左右聲道；I2S1 當從屬端讀麥克風 3（GPIO7），它的時脈在晶片內部接自 GPIO4、GPIO5，因此三支麥克風是同一個時脈取樣。每次各讀 1600 筆（0.1 秒），稱為一個<b>區塊</b>。</li>
+<li><b>計算音量（A12）</b>：設 <i>x</i>[<i>n</i>] 為麥克風 <i>m</i> 的第 <i>n</i> 個樣本。先經兩級一階高通濾波 <i>y</i>[<i>n</i>] = <i>a</i>(<i>y</i>[<i>n</i>−1] + <i>x</i>[<i>n</i>] − <i>x</i>[<i>n</i>−1])，<i>a</i> = 0.927，截止頻率約 <i>f</i><sub>s</sub>(1−<i>a</i>)/2π ≈ 186 Hz，濾掉冷氣與手摩擦的低頻；再取均方根（RMS）作為音量 lv[<i>m</i>]。錄音用的聲音另以 <i>a</i> = 0.9695（約 78 Hz）濾波，乘上放大倍數（4、4、6）後轉成 16 位元。</li>
+<li><b>背景音量</b>：上電後前 5 個區塊丟掉（資料不穩），第 6–15 個區塊（1 秒）取平均當背景音量 quiet[<i>m</i>]。之後每個區塊更新：lv &lt; quiet 時 quiet ← 0.7 quiet + 0.3 lv（快速往下修），否則 quiet ← 1.002 quiet（緩慢往上）。</li>
+<li><b>判斷發言者（A13）</b>：loud 是音量最大的麥克風；lv[loud] &gt; 3.0 × quiet[loud] 才算有人說話（voice）。要換人必須同時滿足：有人說話、loud 不是目前的發言者 who、lv[loud] &gt; 1.3 × lv[who]，而且同一位候選人連續 2 個區塊成立。這樣可以避免咳嗽或隔壁麥克風收到的聲音造成跳動。</li>
+<li><b>按鍵與燈環（A14）</b>：每 10 ms 讀一次按鍵，連續 3 次相同才算穩定（去彈跳），每按一下切換「錄音中」。燈環用 RMT 產生 WS2812 時序。</li>
+</ol>
+
+<h3>2.2 A2 傳輸與存檔</h3>
+<p>ESP32 把聲音<b>晚一個區塊</b>送出：確定換人時，前 0.1 秒也算給新的人，句首才不會被算到上一個人。換人時前 320 個樣本（20 ms）做淡入淡出，避免「啪」一聲。封包格式見<span class="ref">表 #t_pkt#</span>。接收端找封包開頭、驗證檢查碼，壞的丟掉；流水號跳號代表漏包，補上同長度的靜音，讓 .wav 與 .csv 的時間不會錯開。錄音中檔名帶 .part，結束時才用 os.replace 改成正式檔名。</p>
+<div class="tcap">表 #t_pkt#　UART 封包格式（每 0.1 秒一包，共 3214 位元組）</div>
+<table>
+<tr><th style="width:18%">欄位</th><th style="width:12%">位元組</th><th>內容</th></tr>
+<tr><td>開頭</td><td>4</td><td><code>A5 5A 'M' 'R'</code>，接收端用來找封包的起點</td></tr>
+<tr><td>流水號 seq</td><td>4</td><td>每包加 1；變小代表 ESP32 重開機，跳號代表漏包</td></tr>
+<tr><td>座位代號</td><td>2</td><td>30、150、270 分別代表麥克風 1、2、3（對應語音辨識端的座位表）</td></tr>
+<tr><td>旗標</td><td>1</td><td>第 0 位元：有人說話；第 1 位元：錄音中</td></tr>
+<tr><td>麥克風編號</td><td>1</td><td>1–3</td></tr>
+<tr><td>聲音</td><td>3200</td><td>1600 個 16 位元樣本，只放發言者那支麥克風的聲音</td></tr>
+<tr><td>檢查碼</td><td>2</td><td>前面所有位元組逐一「左旋 1 位元再 XOR」</td></tr>
+</table>
+<p>921600 baud 每秒約可傳 92 KB，封包每秒 32 KB，頻寬足夠。</p>
+
+<h3>2.3 A3 辨識語音與標註說話者</h3>
+<ol>
+<li><b>切語音段（A31）</b>：silero VAD（Voice Activity Detection，語音活動偵測）把錄音切成一段一段，靜音 0.3 秒就切開，一段最長 8 秒。</li>
+<li><b>標註說話者（A32）</b>：ESP32 的判斷每 0.1 秒一筆，偶爾會跳動。每 0.5 秒取 5 筆做多數決決定是誰；相鄰同一人的區塊接起來，短於 0.6 秒的併回前一段。同一段語音中換人時，就在換人處切開分別辨識。</li>
+<li><b>辨識文字（A33）</b>：SenseVoice（int8 量化）辨識，OpenCC 轉成台灣繁體。</li>
+</ol>
+
+<h3>2.4 A4 產生會議紀錄</h3>
+<p>把與會者名單和逐字稿送給本機 llama-server 上的 Qwen2.5-7B（4 位元量化 Q4_0），同時傳入 JSON Schema（描述輸出欄位與型別的格式規範），讓模型只能輸出符合格式的 JSON：summary（摘要）、decisions（決議）、todos（待辦，負責人只能從名單中選）、open_issues（尚未解決的議題）。temperature 設為 0，同一份逐字稿每次結果相同。送出前先修正辨識常錯的詞（例如「剪脂」改成「剪枝」）。</p>
+
+<h3>2.5 A5 顯示與發布</h3>
+<p>顯示程式監看錄音資料夾，只讀不搬。看到逐字稿就把新句子顯示到 LCD（每人一種顏色）；看到會議紀錄就做<b>去識別化</b>：姓名換成固定代號 P1、P2…，句子裡提到的名字也一起換，對照表只存在樹莓派的 SQLite 資料庫；存檔前再檢查一次，還有名字沒換掉就不存。內部網頁讀這些去識別化的檔案，顯示發言時間軸、發言比例與會議紀錄。</p>
+
+<h2>3. IDEF0 系統架構</h2>
+<p>IDEF0 以方塊表示功能（Activity），方塊用動詞命名；箭頭表示資料或物件，用名詞命名。輸入（Input）從左邊進、控制（Control）從上方進、輸出（Output）從右邊出、機制（Mechanism）從下方進。依第二章的原則，功能模組不以晶片或程式檔命名，先問「要做什麼」，再在 3.4 節對應到實體節點。</p>
+
+<figure>
+#svg:a0_context#
+<figcaption>圖 #f_a0#　IDEF0 A0 情境圖（整個系統的輸入、控制、輸出與機制）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>A0 是整個「記錄會議發言者」系統。輸入是與會者的聲音、按鍵，以及與會者名單與座位；控制是會影響行為的參數與規則：取樣率與區塊長度、判斷門檻、封包格式、會議紀錄的 JSON Schema 與去識別化規則；輸出是錄音檔、逐字稿、會議紀錄、字幕與網頁，以及燈環上的發言者；機制是實際的硬體與模型。</p>
+
+<figure>
+#svg:hierarchy#
+<figcaption>圖 #f_hier#　IDEF0 階層示意圖（第 0 層 A0 → 第 1 層 A1–A5 → 第 2 層）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>A0 分解為五個第一層模組，前一個模組的輸出就是後一個模組的輸入。A1、A2、A3、A5 再往下分解；A4 只有一次 LLM 呼叫，責任單一、輸入輸出明確，已經是第二章所說的<b>原子模組</b>，不再分解。</p>
+
+<figure>
+#svg:a0_decomp#
+<figcaption>圖 #f_a0d#　IDEF0 A0 分解圖（A1–A5 各自的輸入、控制、輸出與機制）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>A1–A5 由左上到右下排成階梯狀。A1 在 ESP32 上執行，輸出的「聲音區塊＋座位」經 UART 交給 A2；從 A2 開始都在樹莓派上執行，模組之間以<b>檔案</b>交接：A2 產生 .wav 與 .csv，A3 產生逐字稿 _labeled.txt，A4 產生會議紀錄 .json。逐字稿同時交給 A4 和 A5，所以字幕不必等會議紀錄完成就能先顯示。</p>
+
+<figure>
+#svg:a1_decomp#
+<figcaption>圖 #f_a1d#　IDEF0 A1 分解圖（ESP32 端的四個子模組）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>A1 是運算最密集、也是本報告要高階合成的模組，再分解為 A11 同步收音、A12 計算音量、A13 判斷發言者、A14 按鍵與燈環。A12 的 16 位元聲音、A13 的 who 與 voice、A14 的錄音中旗標都交給 A21 封裝成封包。</p>
+
+<h3>3.1 功能方塊定義（每個子模組的 ICOM）</h3>
+<p>MIAT 工作流程第 3 步要定義每個功能方塊。<span class="ref">表 #t_fb#</span>列出第二層全部 13 個子模組的 ICOM；有了這張表，後續 GRAFCET 的動作參數都能在這裡找到來源。</p>
+<div class="tcap">表 #t_fb#　第二層功能方塊的輸入、控制、輸出與機制</div>
+<table class="small">
+<tr><th style="width:12%">模組</th><th style="width:22%">輸入 I</th><th style="width:24%">控制 C</th><th style="width:22%">輸出 O</th><th>機制 M</th></tr>
+<tr><td>A11 同步收音</td><td>三支麥克風的聲音</td><td>16 kHz、32 位元、1600 筆</td><td>三路原始樣本</td><td>I2S0（主）、I2S1（從）</td></tr>
+<tr><td>A12 計算音量</td><td>三路原始樣本</td><td>高通約 186 Hz；背景更新 0.7／0.3／1.002</td><td>音量 lv、背景 quiet、16 位元聲音</td><td>ESP32-S3</td></tr>
+<tr><td>A13 判斷發言者</td><td>lv、quiet</td><td>3.0、1.3、連續 2 次</td><td>發言者 who、有人說話 voice</td><td>ESP32-S3</td></tr>
+<tr><td>A14 按鍵與燈環</td><td>按鍵、who、voice</td><td>10 ms 取樣、連續 3 次</td><td>錄音中 recording、燈環</td><td>GPIO12、RMT、WS2812</td></tr>
+<tr><td>A21 封裝送出</td><td>聲音、who、voice、recording</td><td>封包格式、晚一塊送、20 ms 淡入淡出</td><td>UART 封包</td><td>UART 921600 baud</td></tr>
+<tr><td>A22 接收與檢查</td><td>UART 位元組流</td><td>開頭 A5 5A 'M' 'R'、檢查碼</td><td>完整封包</td><td>record_meeting.py</td></tr>
+<tr><td>A23 補靜音與存檔</td><td>完整封包</td><td>流水號、.part 改名規則</td><td>.wav、.csv</td><td>樹莓派 SD 卡</td></tr>
+<tr><td>A31 切語音段</td><td>.wav</td><td>靜音 0.3 秒、最長 8 秒</td><td>語音段</td><td>silero VAD</td></tr>
+<tr><td>A32 標註說話者</td><td>語音段、.csv、座位表</td><td>0.5 秒多數決、0.6 秒合併、45° 容許差</td><td>帶說話者的片段</td><td>asr_speakers.py</td></tr>
+<tr><td>A33 辨識文字</td><td>帶說話者的片段</td><td>中文、s2tw、常錯字表</td><td>逐字稿 _labeled.txt</td><td>SenseVoice、OpenCC</td></tr>
+<tr><td>A51 顯示字幕</td><td>逐字稿</td><td>每人一色、只畫新句子</td><td>LCD 畫面</td><td>ILI9341、luma.lcd</td></tr>
+<tr><td>A52 去識別化與儲存</td><td>會議紀錄 .json、逐字稿</td><td>名單、別名、殘留檢查</td><td>去識別化的會議檔</td><td>SQLite</td></tr>
+<tr><td>A53 內部網頁</td><td>去識別化的會議檔</td><td>只在本機網路</td><td>網頁</td><td>ThreadingHTTPServer</td></tr>
+</table>
+
+<h3>3.2 功能架構與實體架構的對應</h3>
+<p>第二章強調功能架構要能對應到部署節點。<span class="ref">表 #t_map#</span>同時列出負責的組員：IDEF0 第一層的邊界剛好就是組員之間交接的介面，每個介面都是一個寫完才改名的檔案，所以三人可以各自開發、各自測試。</p>
+<div class="tcap">表 #t_map#　功能模組、實體節點、程式與負責組員</div>
+<table>
+<tr><th style="width:18%">功能模組</th><th style="width:22%">實體節點</th><th style="width:34%">程式</th><th>負責組員</th></tr>
+<tr><td>A1、A21</td><td>ESP32-S3</td><td>meeting_recorder.ino</td><td>呂紀緯</td></tr>
+<tr><td>A22、A23</td><td>樹莓派 4</td><td>record_meeting.py</td><td>呂紀緯</td></tr>
+<tr><td>A3、A4</td><td>樹莓派 4</td><td>asr_speakers.py、b_pipeline.py、llama-server</td><td>洪崇祐</td></tr>
+<tr><td>A5</td><td>樹莓派 4、LCD</td><td>main.py、subtitle.py、deidentify.py、web_server.py</td><td>王凱德</td></tr>
+</table>
+
+<h2>4. GRAFCET 離散事件模型</h2>
+<p>依照老師範本的符號：雙框方形為初始步、方形為步（數字為步號）、短粗橫線為轉移並在旁標註條件、右側矩形為動作；兩側有直條的矩形是<b>巨集步</b>（Sub-GRAFCET），代表展開成另一張圖；雙橫線為並行分支／匯合，單橫線為選擇分支。條件中的 X<i>n</i> 表示「步 <i>n</i> 正在啟動」，「·」表示且、「∨」表示或、「¬」表示非，「=1」表示動作完成後直接往下。G0 是系統主圖；G1、G2、G3、G5 分別對應 IDEF0 的 A1、A2、A3、A5，G13、G14、G4 是 A13、A14、A4 的子圖。</p>
+
+<figure>
+#svg:g0#
+<figcaption>圖 #f_g0#　G0 系統主 GRAFCET（步 1–4 為巨集步，並行執行）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>系統上電並執行 <code>start_demo.sh</code> 後，以並行分支（Divergence AND）同時啟動四個巨集步：ESP32 收音控制、接收存檔、辨識與會議紀錄、顯示與網頁。四者各自演化，彼此只透過事件溝通：UART 封包抵達，或資料夾中出現新的正式檔。關機時四者一起結束（Convergence AND），回到待機。</p>
+
+<figure>
+#svg:g1#
+<figcaption>圖 #f_g1#　G1：A1 收音與判斷發言者（ESP32 主控制器）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>步 10 初始化，完成後進入每 0.1 秒一次的迴圈。步 11 讀取一個區塊，<code>read_done</code> 成立才往下，不寫成「=1」，以免資料還沒讀完就進入計算（第三章「Transition 應描述事件已成立」）。步 12 算音量後，依區塊數做選擇分支：前 5 塊丟掉、第 6–15 塊進步 13 累加背景音、之後進步 14 正式判斷。步 15 是巨集步，展開為 G13；G13 走到最後一步（X134）才離開。第 16 塊起才送封包（因為晚一塊送），所以第 16 塊直接跳到步 17 更新燈環。</p>
+<div class="tcap">表 #t_g1#　G1 的步、動作與對應程式</div>
+<table class="small">
+<tr><th style="width:8%">步</th><th style="width:44%">動作（Action）</th><th style="width:22%">離開條件</th><th>對應函式</th></tr>
+<tr><td>10</td><td>初始化 UART、燈環、按鍵工作與兩組 I2S</td><td>init_ok</td><td>hw_init：installPort、drain</td></tr>
+<tr><td>11</td><td>兩組 I2S 各讀 0.1 秒</td><td>read_done</td><td>hw_read_block</td></tr>
+<tr><td>12</td><td>算三支的音量、轉成 16 位元聲音、blocks 加 1</td><td>依 blocks 三選一</td><td>hw_levels：level、toPcm</td></tr>
+<tr><td>13</td><td>累加背景音 quiet ← quiet + lv / 10</td><td>=1</td><td>action_g1</td></tr>
+<tr><td>14</td><td>更新背景音、找最大聲 loud、判斷 voice</td><td>=1</td><td>action_g1</td></tr>
+<tr><td>15</td><td>巨集步：發言者判斷（G13）</td><td>X134 · blocks 判斷</td><td>grafcet_g13、action_g13</td></tr>
+<tr><td>16</td><td>送出上一塊的封包</td><td>=1</td><td>hw_send_block：sendBlock</td></tr>
+<tr><td>17</td><td>更新燈環、記下 lastVoice</td><td>=1</td><td>hw_show_ring：showRing、setLed</td></tr>
+</table>
+
+<figure>
+#svg:g13#
+<figcaption>圖 #f_g13#　G13：A13 發言者判斷（選擇分支）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>步 130 算出換人候選條件 sw（有人說話、不是目前的人、而且比目前的人大聲 1.3 倍以上）。不成立就到步 131 把計數歸零；成立就到步 132 累計「同一位候選人連續幾次」。連續 2 次才進步 133 換人，否則直接結束。三條路徑都匯合到步 134，主圖的 X134 因此成立。</p>
+
+<figure>
+#svg:g14#
+<figcaption>圖 #f_g14#　G14：A14 按鍵（在另一個 FreeRTOS 工作中與 G1 並行）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>步 140 是放開狀態，每 10 ms 讀一次按鍵；連續 3 次讀到 0（穩定按下）才進步 141 切換錄音，再到步 142 等放開。按住不放不會重複切換。G14 與 G1 共用的只有 recording 一個變數，而且只有 G14 會寫它，不需要額外的互斥機制。</p>
+
+<figure>
+#svg:g2#
+<figcaption>圖 #f_g2#　G2：A22、A23 接收與存檔（樹莓派）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>步 20 讀序列埠並切出完整封包。步 21 取出一包，算出兩個條件：rec（錄音中）與 restart（已有檔案而流水號變小，代表 ESP32 重開機）。步 22 是只做判斷的選擇分支，五個條件互斥而且涵蓋所有情況：重開機先到步 26 存檔、開始錄音到步 23 開新檔、錄音中到步 24 寫入、結束錄音到步 25 存檔、沒在錄音就回到步 20。以 <code>--once</code> 或 <code>--seconds</code> 執行時（end 成立），存完檔就到步 27 結束。</p>
+<div class="tcap">表 #t_g2#　G2 的步、動作與對應程式</div>
+<table class="small">
+<tr><th style="width:8%">步</th><th style="width:48%">動作（Action）</th><th>對應程式（原版 record_meeting.py）</th></tr>
+<tr><td>20</td><td>讀序列埠、找開頭、驗檢查碼；5 秒沒資料就提醒</td><td>Parser.feed、checksum（啟動前以 find_port 找序列埠）</td></tr>
+<tr><td>21</td><td>取出一包，算 rec、restart</td><td>run() 迴圈中的判斷</td></tr>
+<tr><td>22</td><td>（無，只做選擇分支）</td><td>run() 中的 if／elif</td></tr>
+<tr><td>23</td><td>開新的一場：.wav.part、.csv.part</td><td>Meeting.__init__</td></tr>
+<tr><td>24</td><td>補漏掉的靜音、寫入聲音與一行 time_sec,angle_deg</td><td>Meeting.add、Meeting._write</td></tr>
+<tr><td>25、26</td><td>關檔、.part 改成正式檔名</td><td>Meeting.close</td></tr>
+<tr><td>27</td><td>結束</td><td>run() 的 return</td></tr>
+</table>
+
+<figure>
+#svg:g3#
+<figcaption>圖 #f_g3#　G3：A3 辨識語音與標註說話者（樹莓派）</figcaption>
+</figure>
+<figure>
+#svg:g4#
+<figcaption>圖 #f_g4#　G4：A4 產生會議紀錄（G3 步 35 的子圖）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>G3 每 5 秒找一次還沒處理、而且 .wav 與 .csv 都已改成正式檔名的錄音。步 31–33 是「取一段語音 → 標註說話者 → 辨識」的迴圈，整個音檔處理完才到步 34 寫逐字稿，再進入巨集步 35（G4）。G4 先等 llama-server 準備好（最多 360 秒），送出請求後最多等 900 秒；JSON 正確就寫會議紀錄，逾時或 JSON 不完整就寫 _error.txt，這場之後不再重試，避免同一場一直失敗卡住後面的會議。</p>
+<div class="tcap">表 #t_g34#　G3、G4 的步與對應程式（洪崇祐的部分，程式未修改）</div>
+<table class="small">
+<tr><th style="width:10%">步</th><th style="width:46%">動作（Action）</th><th>對應程式</th></tr>
+<tr><td>30</td><td>找新的錄音</td><td>b_pipeline.py：pending、main --watch</td></tr>
+<tr><td>31</td><td>音訊送進 VAD</td><td>asr_speakers.py：vad.accept_waveform</td></tr>
+<tr><td>32</td><td>依 .csv 多數決標註、合併短片段</td><td>load_directions、who_between、split_by_speaker</td></tr>
+<tr><td>33</td><td>SenseVoice 辨識、轉繁體</td><td>rec.decode_stream、cc.convert</td></tr>
+<tr><td>34</td><td>修正常錯字、寫逐字稿</td><td>process、write_atomic</td></tr>
+<tr><td>40</td><td>等 llama-server 準備好</td><td>wait_server</td></tr>
+<tr><td>41、42</td><td>送出請求、解析 JSON</td><td>http_json、json.loads</td></tr>
+<tr><td>43、44</td><td>寫會議紀錄，或寫 _error.txt</td><td>write_atomic、process_safe</td></tr>
+</table>
+
+<figure>
+#svg:g5#
+<figcaption>圖 #f_g5#　G5：A5 顯示與發布（樹莓派）</figcaption>
+</figure>
+<p class="note"><b>說明：</b>步 50 每 2 秒掃描一次資料夾，略過 .part 與已處理過的檔案。新的逐字稿走步 51：轉成內部格式後在 LCD 顯示新句子。新的會議紀錄走步 52–55：轉換格式、去識別化，再檢查一次有沒有名字沒換掉；有就印警告、這場不存（步 54），沒有才存檔讓網頁看到（步 55）。</p>
+<div class="tcap">表 #t_g5#　G5 的步與對應程式（王凱德的部分，程式未修改）</div>
+<table class="small">
+<tr><th style="width:10%">步</th><th style="width:46%">動作（Action）</th><th>對應程式</th></tr>
+<tr><td>50</td><td>掃描資料夾、記錄處理過的檔</td><td>BFolderWatcher.check_once</td></tr>
+<tr><td>51</td><td>轉內部格式、LCD 顯示新句子</td><td>to_internal、SubtitleScreen.add_segment</td></tr>
+<tr><td>52</td><td>讀會議紀錄與逐字稿、補顯示</td><td>main.py：on_meeting、save_meeting</td></tr>
+<tr><td>53</td><td>名字換成代號</td><td>deidentify、PseudonymStore</td></tr>
+<tr><td>54、55</td><td>殘留檢查；存檔、網頁可讀</td><td>find_leftover_names、web_server.start</td></tr>
+</table>
+
+<h3>4.1 模型審查</h3>
+<p>第三章的模型審查清單要在寫程式之前找出時序、同步與資源錯誤。<span class="ref">表 #t_review#</span>逐項檢查八張圖。大部分項目通過，但有三項在模型上看得出來沒有處理，這三項都是原本只看程式時沒有注意到的。</p>
+<div class="tcap">表 #t_review#　GRAFCET 模型審查結果</div>
+<table class="small">
+<tr><th style="width:30%">審查項目（第三章清單）</th><th style="width:10%">結果</th><th>說明</th></tr>
+<tr><td>每個非初始步都有明確的進入條件</td><td>通過</td><td>46 個步全部有；沒有狀態直接連狀態</td></tr>
+<tr><td>轉移條件可以量測或由事件產生</td><td>通過</td><td>read_done、init_ok、X134、「有完整封包」、「出現新檔」等</td></tr>
+<tr><td>耗時的動作有完成訊號或 timeout</td><td><b>發現 1</b></td><td>G4 有 360 秒、900 秒逾時；但 G1 步 11 的 i2s_read 用 portMAX_DELAY 無限等待，沒有逾時路徑</td></tr>
+<tr><td>選擇分支的條件互斥而且完整</td><td>通過</td><td>G1 步 12 依 blocks 三選一；G2 步 22 五個條件涵蓋所有組合</td></tr>
+<tr><td>並行分支都有匯合</td><td>通過</td><td>G0 的四個巨集步在關機時匯合</td></tr>
+<tr><td>共享資源有仲裁規則</td><td>通過</td><td>recording 只有 G14 寫；資料夾以「.part 寫完才改名」當完成訊號，讀的一方只拿正式檔</td></tr>
+<tr><td>例外路徑與安全停止</td><td><b>發現 2、3</b></td><td>G2 沒有「USB 拔掉」的步：程式直接結束；G1 初始化失敗沒有錯誤步，只能靠重開機</td></tr>
+<tr><td>能用 Token 解釋正常與例外路徑</td><td>通過</td><td>6.1 節以模擬印出 Token 的實際路徑</td></tr>
+</table>
+<ol>
+<li><b>發現 1：讀取 I2S 沒有逾時。</b>若 I2S 的時脈或 DMA 出問題，步 11 會永遠停住，燈環也不會更新，使用者看不出系統已經停了。麥克風線鬆掉只會讀到 0，不會停住，所以 Demo 沒有遇到。改進：改成有限等待（例如 200 ms），逾時就進入錯誤步，讓燈環閃紅燈。</li>
+<li><b>發現 2：USB 拔掉後接收程式直接結束。</b>正在錄的檔案會在 finally 中存好，但程式不會自己重連，要手動重新啟動。改進：在 G2 加一個「重新連線」步，每秒重試開啟序列埠。</li>
+<li><b>發現 3：ESP32 初始化失敗只能靠重開機。</b>ESP_ERROR_CHECK 失敗會讓 ESP32 重開機，接收端的步 26 會把重開機前的錄音存好，所以資料不會壞，但使用者不知道原因。改進：初始化失敗時進入錯誤步，燈環亮紅燈。</li>
+</ol>
+<p>為了能和原本已在實機驗證的程式逐位元比對（第 6 節），第 5 節的合成程式<b>維持原本的行為</b>，以上三項列為下一版的改進項目。</p>
+
+<h2>5. 高階合成（GRAFCET → 程式）</h2>
+<p>依照第四章的做法，系統程式分成兩部分：<b>控制器（Controller）</b>由 GRAFCET 依固定規則合成，保留模型的語意；<b>動作（Action／Datapath）</b>是實際運算與驅動硬體的函式。合成對象是呂紀緯負責的 G1、G13、G14（C，ESP32）與 G2（Python，樹莓派）。洪崇祐與王凱德的部分（G3–G5）已經定案、不修改，模型用來審查與對應程式（<span class="ref">表 #t_g34#</span>、<span class="ref">表 #t_g5#</span>）。</p>
+<div class="tcap">表 #t_rule#　GRAFCET 元素與合成後的程式</div>
+<table>
+<tr><th style="width:30%">GRAFCET 元素</th><th>合成後的程式</th></tr>
+<tr><td>步 <i>n</i>、初始步</td><td>旗標 <code>uint8_t Xn</code>（1 = 啟動）；初始步的初值為 1</td></tr>
+<tr><td>轉移（含條件）</td><td><code>if (Xn &amp;&amp; 條件) { Xn = 0; Xm = 1; }</code>，放在 <code>grafcet_g1()</code> 等函式</td></tr>
+<tr><td>選擇分支（單線）</td><td>同一個上游步的多條 <code>else if</code>，條件互斥</td></tr>
+<tr><td>選擇匯合</td><td>每條分支各寫一條轉移，下游都是同一步（例如 131、133 都到 134）</td></tr>
+<tr><td>巨集步</td><td>進入時設子圖初始步 <code>X130 = 1</code>；離開條件含子圖最後一步 <code>X134</code>，離開時清除它</td></tr>
+<tr><td>動作</td><td><code>action_g1()</code> 中的 <code>if (Xn) { ... }</code>，呼叫 Datapath 函式</td></tr>
+<tr><td>並行（G1 與 G14）</td><td>G14 放在另一個 FreeRTOS 工作，每 10 ms 掃描一次</td></tr>
+<tr><td>一次掃描</td><td><code>loop() { scan_g1(); }</code>：子圖轉移 → 主圖轉移 → 動作</td></tr>
+</table>
+<p>為了讓圖上每個步都能在程式中找到，控制器全部放在 <code>grafcet.h</code>，跟硬體有關的函式放在 <code>meeting_recorder_grafcet.ino</code>，兩者之間只透過六個介面函式（<code>hw_init</code>、<code>hw_read_block</code>、<code>hw_levels</code>、<code>hw_send_block</code>、<code>hw_show_ring</code>、<code>hw_button</code>）。這樣同一份控制器可以直接在電腦上編譯，把介面函式換成測試替身做模擬（第 6 節）。</p>
+
+#code:g1_trans#
+<p class="note"><b>說明：</b>每一行對應<span class="ref">圖 #f_g1#</span>的一條轉移。例如「步 12 且 5 &lt; blocks ≤ 15」→ 步 13；進入巨集步 15 時同時設 <code>X130 = 1</code>，離開時清除 <code>X134</code>。</p>
+
+#code:g1_action#
+<p class="note"><b>說明：</b>動作只在對應的步啟動時執行。步 13、14 的運算直接寫在控制器裡；讀 I2S、送封包、更新燈環這類跟硬體有關的動作，則呼叫 Datapath 函式。</p>
+
+#code:g13#
+
+<h3>5.1 Driver 與 Datapath</h3>
+<p>MIAT 工作流程第 7 步的 Driver 程式（I2S 設定、濾波與音量、WS2812 時序、封包與檢查碼）直接沿用原本的 <code>installPort</code>、<code>level</code>、<code>toPcm</code>、<code>setLed</code>、<code>showRing</code>、<code>sendBlock</code>。這些函式在開發時已用 8 個硬體測試程式在實機逐一驗證，並在 12/21 的 Demo 中實際使用。合成時只加上薄薄一層介面：</p>
+#code:hw#
+
+<h3>5.2 接收端 G2 的合成</h3>
+<p>接收端用同樣的規則合成為 Python：步變數是字典 <code>X[n]</code>，<code>grafcet()</code> 處理轉移，<code>action()</code> 執行動作。Datapath 直接匯入原版 record_meeting.py 的 <code>Parser</code>（切封包、驗檢查碼）與 <code>Meeting</code>（寫檔、補靜音、改名）。</p>
+#code:g2#
+
+<h2>6. 系統程式驗證</h2>
+
+<h3>6.1 程式大小與記憶體</h3>
+<p>原版與 GRAFCET 版都用課程指定的 Arduino IDE 1.8.19、esp32 開發板套件 2.0.14 編譯，目標為 ESP32-S3。</p>
+<div class="tcap">表 #t_size#　編譯結果比較（ESP32-S3）</div>
+<table>
+<tr><th style="width:34%">項目</th><th style="width:22%">原版</th><th style="width:22%">GRAFCET 版</th><th>差異</th></tr>
+<tr><td>程式儲存空間（Flash）</td><td>285,761 bytes</td><td>286,789 bytes</td><td>+1,028 bytes（+0.36%）</td></tr>
+<tr><td>全域變數（RAM）</td><td>68,244 bytes</td><td>68,300 bytes</td><td>+56 bytes（+0.08%）</td></tr>
+<tr><td>控制邏輯的機器碼</td><td>loop() 416 ＋ buttonTask 73 = 489 bytes</td><td>grafcet／action／scan 共 1,055 bytes</td><td>+566 bytes</td></tr>
+</table>
+<p>增加的部分來自每個步的旗標和逐條的轉移判斷。以 ESP32-S3 的 1,310,720 bytes 程式空間來說，增加的比例很小。</p>
+<div class="tcap">表 #t_fn#　GRAFCET 版控制器各函式的機器碼大小</div>
+<table>
+<tr><th>函式</th><th>大小（bytes）</th><th>函式</th><th>大小（bytes）</th></tr>
+<tr><td>grafcet_g1</td><td>234</td><td>action_g1</td><td>344</td></tr>
+<tr><td>grafcet_g13</td><td>112</td><td>action_g13</td><td>159</td></tr>
+<tr><td>grafcet_g14</td><td>92</td><td>action_g14</td><td>86</td></tr>
+<tr><td>scan_g1</td><td>17</td><td>scan_g14</td><td>11</td></tr>
+</table>
+
+<h3>6.2 等價性模擬：ESP32 控制器</h3>
+<p>開發板目前沒有接在電腦上，因此先在電腦上驗證「合成的控制器和原版 loop() 行為完全相同」。測試程式把原版 loop() 的判斷邏輯原封不動複製一份，再把 <code>grafcet.h</code> 原檔直接 #include 進來，兩者吃同一組三支麥克風的音量序列，逐塊比對送出的封包（座位、有人說話）與燈環（發言者、有人說話）。音量序列由亂數產生三種情境：輪流發言、兩人搶話（另一支麥克風突然大聲）、咳嗽與碰撞雜音。按鍵 G14 則用含 0–8 ms 彈跳的按鍵波形比對。</p>
+#term:esp32#
+<p>結果：300 個情境、約 384 分鐘的區塊、8,216 次換人，封包與燈環<b>完全相同</b>。按鍵 949 次按壓的切換次數也完全相同；GRAFCET 版每次晚 10 ms，原因是同一次掃描中「先判斷轉移、再執行動作」，讀到的按鍵值要到下一次掃描（10 ms 後）才用來判斷轉移。10 ms 遠小於人按按鍵的時間，不影響使用。</p>
+<p><b>Token 追蹤</b>：上面輸出的後半段印出第 40 塊（麥克風 1 換成麥克風 3）每次掃描後啟動的步：12 → 14 → 15＋130 → 15＋132 → 15＋133 → 16 → 17 → 11。這正是<span class="ref">圖 #f_g1#</span>與<span class="ref">圖 #f_g13#</span>上 Token 的路徑：count 從 1 變成 2，達到 SWITCH_COUNT，在步 133 換人。每個區塊平均掃描 6.95 次。</p>
+<p><b>測試本身會不會漏掉錯誤？</b>另外做了突變測試：故意把 G13 的「count ≥ 2」改成「count &gt; 2」，結果 300 個情境中 0 個相同，代表這組測試確實抓得到控制器的差異。</p>
+
+<h3>6.3 等價性模擬：接收端 G2</h3>
+<p>用假的序列埠送出事先排好的位元組流，分別執行原版 <code>run()</code> 與 GRAFCET 版 <code>run()</code>，比對產生的 .wav、.csv 檔名與每一個位元組。位元組流中故意加入漏包、改壞一個位元組的封包、雜訊、ESP32 重開機，並以任意長度切斷每次讀取；三種執行模式（一直錄、--once、--seconds 8）各 40 個情境。</p>
+#term:receiver#
+<p>結果：120 個情境、330 個檔案逐位元組相同，涵蓋 552 個漏包、447 個損壞封包與 42 次 ESP32 重開機。突變測試：把「重開機後仍在錄音就開新的一場」這條轉移拿掉，測試立刻失敗。</p>
+
+<h2>7. 軟硬體整合驗證</h2>
+<p>原版系統已在 12/21 完成實機整合與 Demo，影片連結見附錄。<span class="ref">表 #t_hwtest#</span>列出實機上的驗證結果。GRAFCET 版的 ESP32 韌體與接收程式已用相同工具鏈編譯，並在第 6 節以模擬證明與原版輸出相同；<b>GRAFCET 版尚未燒錄到開發板實測</b>，實測後會補上結果。</p>
+<div class="tcap">表 #t_hwtest#　實機整合驗證結果（原版系統）</div>
+<table>
+<tr><th style="width:22%">項目</th><th style="width:44%">方法</th><th>結果</th></tr>
+<tr><td>三支麥克風同步</td><td>同一支麥克風的資料同時送進 I2S0 和 I2S1，比對相差幾個樣本；重新開機 6 次</td><td>比對 75 次，誤差都是 0 個樣本</td></tr>
+<tr><td>UART 傳輸</td><td>連續錄音，統計漏包與檢查碼錯誤</td><td>61.6 秒錄音，漏 0 包、壞 0 包</td></tr>
+<tr><td>發言者判斷</td><td>輪流照稿念 6 句，對照 ESP32 判斷的發言者</td><td>6 句全部正確</td></tr>
+<tr><td>語音辨識</td><td>字元錯誤率（CER，辨識錯的字數除以總字數）</td><td>手機錄音（79 秒）約 12%；本系統麥克風照稿念約 5%</td></tr>
+<tr><td>會議紀錄</td><td>5 份逐字稿、15 項待辦；負責人正確且內容提到答案的關鍵字才算對</td><td>Qwen2.5-7B 為 14/15，1.5B 為 7/15</td></tr>
+<tr><td>全流程 Demo</td><td>76.8 秒會議，按鍵後自動完成全部處理</td><td>14 句逐字稿；1 項決議、3 項待辦、1 項尚無結論的議題</td></tr>
+</table>
+
+<h2>8. 兩種方法的比較</h2>
+<p>本專題另有一份<b>純 LLM 生成</b>的報告（以下稱「報告 1」）：由 LLM 直接讀程式碼與實驗紀錄，按「問題 → 方法 → 系統設計 → 程式碼 → 實驗 → 結論」寫成。本報告（「報告 2」）則依 MIAT 方法論，由人決定模型邊界、LLM 協助建模與合成。以下評估參數由 LLM（Claude）定義，並盡量以可重複計算的方式量測。</p>
+
+<h3>8.1 評估參數</h3>
+<div class="tcap">表 #t_metric#　評估參數的定義與量測方式</div>
+<table class="small">
+<tr><th style="width:20%">參數</th><th style="width:40%">定義</th><th>量測方式</th></tr>
+<tr><td>P1 架構完整度</td><td>有完整 ICOM（四項都有）的功能模組數</td><td>數報告中的 IDEF0 圖與功能方塊表</td></tr>
+<tr><td>P2 行為明確度</td><td>明確定義的狀態數與轉移數</td><td>數 GRAFCET 圖上的步與轉移</td></tr>
+<tr><td>P3 例外路徑覆蓋</td><td>程式中 8 條例外路徑，有幾條在報告中寫明處理方式</td><td>8 條：上電資料丟棄、檢查碼錯誤、漏包、ESP32 重開機、未寫完的檔、LLM 伺服器逾時、LLM 輸出 JSON 不完整、去識別化殘留</td></tr>
+<tr><td>P4 程式可追蹤性</td><td>30 個關鍵函式中，有幾個在報告中被點名</td><td>以程式自動搜尋報告 PDF 的文字</td></tr>
+<tr><td>P5 設計缺陷發現數</td><td>報告指出、而原本沒注意到的設計缺陷</td><td>數報告中列出的缺陷</td></tr>
+<tr><td>P6 控制邏輯驗證</td><td>針對控制邏輯、有明確通過條件、可重複執行的測試情境數</td><td>數測試程式的情境</td></tr>
+<tr><td>P7 實作成本</td><td>依模型重新合成後，程式大小與記憶體的增加</td><td>編譯結果</td></tr>
+<tr><td>P8 文件規模</td><td>頁數、圖、表、程式片段數</td><td>數 PDF</td></tr>
+</table>
+
+<h3>8.2 定量結果</h3>
+<div class="tcap">表 #t_quant#　兩份報告的量測結果</div>
+<table>
+<tr><th style="width:26%">參數</th><th style="width:30%">報告 1（純 LLM）</th><th>報告 2（MIAT＋LLM）</th></tr>
+<tr><td>P1 架構完整度</td><td>0（只有資料流程圖，沒有 ICOM）</td><td>19 個模組（A0、A1–A5、13 個子模組）全部有 ICOM</td></tr>
+<tr><td>P2 行為明確度</td><td>0 個狀態（流程以條列文字描述）</td><td>8 張圖、46 個步、56 條轉移</td></tr>
+<tr><td>P3 例外路徑覆蓋</td><td>4／8（檢查碼、漏包、.part、殘留）</td><td>8／8</td></tr>
+<tr><td>P4 程式可追蹤性</td><td>{R1_FN}／30</td><td>{R2_FN}／30</td></tr>
+<tr><td>P5 設計缺陷發現數</td><td>0（列出 5 項功能限制，但沒有指出程式缺陷）</td><td>3（I2S 無逾時、USB 拔掉不重連、初始化失敗無錯誤狀態）</td></tr>
+<tr><td>P6 控制邏輯驗證</td><td>0（7 項實驗驗證功能與效能，沒有針對控制邏輯的測試）</td><td>520 個情境（300＋100＋120）＋ 2 個突變測試</td></tr>
+<tr><td>P7 實作成本</td><td>—（沒有重新合成）</td><td>Flash +1,028 bytes（+0.36%）、RAM +56 bytes</td></tr>
+<tr><td>P8 文件規模</td><td>25 頁、4 張圖、16 個表、5 段程式</td><td>{R2_PAGES} 頁、{R2_FIGS} 張圖（其中 {R2_CODES} 張是程式截圖）、{R2_TABLES} 個表</td></tr>
+</table>
+
+<h3>8.3 定性討論</h3>
+<ol>
+<li><b>可讀性與製作速度：報告 1 較好。</b>報告 1 依時間順序說故事，第一次看的人容易懂，產生也快。報告 2 要先建立 IDEF0 與 GRAFCET，篇幅較長，符號需要先學。</li>
+<li><b>完整性：報告 2 較好。</b>報告 1 用文字描述流程，寫到哪裡算哪裡，沒有辦法檢查有沒有漏掉情況；它漏掉了 ESP32 重開機、LLM 逾時與 JSON 不完整等例外。報告 2 的選擇分支必須涵蓋所有條件，例外路徑會在畫圖時被迫出現（P3：4／8 對 8／8）。</li>
+<li><b>找出問題的能力：報告 2 較好。</b>報告 1 的「限制」都是從實驗結果看到的現象（例如兩人同時說話只標一人）。報告 2 的模型審查從結構上找到三個程式缺陷，這些在實驗中不會出現，只看程式也容易忽略（P5）。</li>
+<li><b>介面與分工：報告 2 較清楚。</b>IDEF0 第一層的邊界正好就是組員之間交接的檔案，ICOM 表把每個介面的格式和規則寫清楚，三人因此能各自開發、各自測試。報告 1 雖然也有資料流程圖，但沒有把控制與機制分開。</li>
+<li><b>與程式的對應：報告 2 可追蹤。</b>報告 2 的每個步都對應到函式（P4），改其中一層時可以很快找到另外兩層要改的地方；合成的控制器與原版輸出逐位元相同，代表模型確實描述了程式。報告 1 的程式片段是挑重點節錄，讀者無法確認文字和程式是否一致。</li>
+<li><b>LLM 的角色不同。</b>報告 1 中 LLM 負責全部的組織與敘述，品質取決於它讀到什麼。報告 2 中 LLM 做的是有明確規格的小任務：依程式畫一張圖、依規則合成一個函式、為一個模組寫測試，人負責決定邊界與檢查結果，錯誤比較容易被發現。</li>
+<li><b>報告 2 的限制。</b>模型是在系統完成後逆向重建的，沒有在開發初期幫忙預防問題；GRAFCET 版韌體還沒有燒錄實測；G3–G5 的模型層次較粗，只用來審查與對應程式，沒有重新合成。</li>
+</ol>
+
+<h2>9. 結論</h2>
+<p>本報告依 MIAT 方法論，把已完成的會議發言者記錄器重新整理成「演算法 → IDEF0 → GRAFCET → 高階合成 → 驗證」的設計鏈：IDEF0 由 A0 分解出 5 個第一層模組與 13 個子模組；8 張 GRAFCET 共 46 個步，並以第三章的審查清單找出三個程式缺陷；ESP32 與接收端的控制器依第四章的規則合成為 C 與 Python 程式，Flash 只增加 0.36%，並以 520 個模擬情境證明與原版輸出逐位元相同。與純 LLM 生成的報告相比，MIAT 方法論的文件較長、需要學習符號，但在完整性、可追蹤性與找出設計缺陷上明顯較好；LLM 在其中最適合做「規格已經定義清楚的局部任務」，系統邊界與審查仍需要由人決定。</p>
+
+<h2>附錄 A：Demo 影片與程式碼</h2>
+<div class="tcap">表 #t_links#　Demo 影片與程式碼連結</div>
+<table>
+<tr><th style="width:26%">項目</th><th>連結</th></tr>
+<tr><td>影片 1：Demo 收音</td><td><a href="https://www.youtube.com/watch?v=gvi6WpsC_CU">https://www.youtube.com/watch?v=gvi6WpsC_CU</a></td></tr>
+<tr><td>影片 2：Demo 網頁</td><td><a href="https://youtu.be/-McjaWQWXVs">https://youtu.be/-McjaWQWXVs</a></td></tr>
+<tr><td>GitHub（原版系統）</td><td><a href="https://github.com/qazwsx2154789/meeting-recorder">https://github.com/qazwsx2154789/meeting-recorder</a></td></tr>
+<tr><td>GitHub（本報告的 GRAFCET 合成程式與測試）</td><td><a href="https://github.com/qazwsx2154789/meeting-recorder/tree/main/MIAT">https://github.com/qazwsx2154789/meeting-recorder/tree/main/MIAT</a></td></tr>
+</table>
+
+<h2 class="pb">附錄 B：GRAFCET 控制器完整程式碼</h2>
+#codefull:grafcet_h#
